@@ -1,0 +1,33 @@
+
+# Python / Backend
+Backend/venv/
+Backend/__pycache__/
+Backend/*.pyc
+
+# Uploaded/generated files
+Backend/uploads/
+Backend/vectorstore/
+
+# Environment variables
+.env
+Backend/.env
+
+# Python bytecode
+*.pyc
+*.pyo
+*.pyd
+
+# Frontend / Node
+Frontend/node_modules/
+node_modules/
+
+# Frontend build output
+Frontend/dist/
+Frontend/build/
+
+# IDE
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
