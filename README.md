@@ -1,12 +1,12 @@
 # 📄 Document Intelligence
 
-A local-first RAG (Retrieval-Augmented Generation) application that lets you upload documents and ask natural-language questions about them — powered entirely by open-source models running on your own machine, with zero API costs.
+A local-first RAG (Retrieval-Augmented Generation) application that lets you upload documents and ask natural-language questions about them powered entirely by open-source models running on your own machine, with zero API costs.
 
 ![Demo](demo.gif)
 
 ## What it does
 
-Upload a PDF, then ask questions about its content in plain English. The app retrieves the most relevant sections of the document and generates a grounded, accurate answer — with full source attribution and no reliance on paid APIs.
+Upload a PDF, then ask questions about its content in plain English. The app retrieves the most relevant sections of the document and generates a grounded, accurate answer with full source attribution and no reliance on paid APIs.
 
 ## Features
 
@@ -103,7 +103,7 @@ Open `http://localhost:5173` in your browser, upload a PDF, and start asking que
 
 ## Notes
 
-This project runs entirely on local, open-source models (no external API dependency), making it free to run and privacy-friendly — your documents never leave your machine.
+This project runs entirely on local, open-source models (no external API dependency), making it free to run and privacy-friendly your documents never leave your machine.
 
 ## Author
 
