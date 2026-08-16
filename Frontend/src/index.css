@@ -1,1 +1,26 @@
 @import "tailwindcss";
+
+:root {
+    --ink: #170F2B;
+    --panel: #241A42;
+    --coral: #FF4D6D;
+    --lime: #C6FF3D;
+    --text: #F3EEFF;
+    --muted: #9C8FC2;
+}
+
+body {
+    background-color: var(--ink);
+    background-image:
+        repeating-linear-gradient(0deg, rgba(243, 238, 255, 0.02) 0px, rgba(243, 238, 255, 0.02) 1px, transparent 1px, transparent 32px),
+        radial-gradient(ellipse 80% 60% at 50% -10%, rgba(255, 77, 109, 0.12), transparent);
+    font-family: 'Inter', sans-serif;
+}
+
+.font-display {
+    font-family: 'Space Grotesk', sans-serif;
+}
+
+.font-mono {
+    font-family: 'IBM Plex Mono', monospace;
+}

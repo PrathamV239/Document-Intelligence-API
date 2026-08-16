@@ -9,3 +9,4 @@ chromadb
 langchain-chroma
 langchain-text-splitters
 httpx
+react-markdown

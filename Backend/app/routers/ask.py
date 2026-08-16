@@ -35,7 +35,13 @@ async def ask_question(request: AskRequest):
     context = "\n\n".join(doc.page_content for doc in relevant_chunks)
     sources = list({doc.metadata.get("source", "unknown") for doc in relevant_chunks})
 
-    prompt = f"""Answer the question using ONLY the context below. If the answer isn't in the context, say you don't know.
+    prompt = f"""You are a document analysis assistant. Answer the question using ONLY the information in the context below.
+
+Rules:
+- If the answer is fully supported by the context, answer clearly and directly.
+- If the question involves any calculation (dates, durations, totals, counts), think step by step: list each relevant data point from the context, show the calculation explicitly, then state the final answer clearly.
+- If the context does not contain enough information to answer, do not guess. Instead, briefly state what specific information is missing and, if possible, mention what related information IS available in the context.
+- Never fabricate details that are not present in the context.
 
 Context:
 {context}

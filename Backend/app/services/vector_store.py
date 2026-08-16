@@ -32,12 +32,23 @@ def get_vector_store(collection_name: str = "documents") -> Chroma:
     )
 
 
+def delete_by_source(source: str) -> None:
+    """Delete all existing chunks tagged with this source filename, if any."""
+    store = get_vector_store()
+    existing = store.get(where={"source": source})
+    if existing and existing.get("ids"):
+        store.delete(ids=existing["ids"])
+
+
 def add_chunks(chunks: list[str], source: str) -> None:
     if not check_ollama_available():
         raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
+
     store = get_vector_store()
-    metadatas = [{"source": source} for _ in chunks]
     try:
+        # Replace, don't duplicate, if this filename was already indexed
+        delete_by_source(source)
+        metadatas = [{"source": source} for _ in chunks]
         store.add_texts(texts=chunks, metadatas=metadatas)
     except Exception as e:
         raise VectorStoreError(f"Failed to embed/store document chunks: {e}")
@@ -51,3 +62,33 @@ def query_similar(question: str, k: int = 4):
         return store.similarity_search(question, k=k)
     except Exception as e:
         raise VectorStoreError(f"Failed to search vector store: {e}")
+
+
+def list_documents() -> list[dict]:
+    """Return distinct source filenames currently indexed, with chunk counts."""
+    if not check_ollama_available():
+        raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
+    store = get_vector_store()
+    try:
+        all_items = store.get()
+    except Exception as e:
+        raise VectorStoreError(f"Failed to list documents: {e}")
+
+    counts: dict[str, int] = {}
+    for meta in all_items.get("metadatas", []):
+        source = meta.get("source", "unknown")
+        counts[source] = counts.get(source, 0) + 1
+
+    return [{"filename": name, "chunks": count} for name, count in counts.items()]
+
+
+def delete_document(source: str) -> bool:
+    """Delete a document's chunks entirely. Returns True if anything was deleted."""
+    if not check_ollama_available():
+        raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
+    store = get_vector_store()
+    existing = store.get(where={"source": source})
+    if not existing or not existing.get("ids"):
+        return False
+    store.delete(ids=existing["ids"])
+    return True
