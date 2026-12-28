@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from app.services.vector_store import query_similar, VectorStoreError
@@ -5,6 +7,7 @@ from langchain_ollama import ChatOllama
 import os
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 LLM_MODEL = os.getenv("LLM_MODEL", "llama3.1")
@@ -22,9 +25,10 @@ async def ask_question(request: AskRequest):
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     try:
-        relevant_chunks = query_similar(request.question, k=4)
-    except VectorStoreError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        relevant_chunks = await asyncio.to_thread(query_similar, request.question, 4)
+    except VectorStoreError:
+        logger.exception("Vector search failed")
+        raise HTTPException(status_code=503, detail="Document search is temporarily unavailable.")
 
     if not relevant_chunks:
         return {
@@ -51,8 +55,9 @@ Question: {request.question}
 Answer:"""
 
     try:
-        response = _llm.invoke(prompt)
+        response = await asyncio.to_thread(_llm.invoke, prompt)
     except Exception:
+        logger.exception("LLM invocation failed")
         raise HTTPException(
             status_code=503,
             detail="Failed to generate an answer. Make sure Ollama is running and the model is available."

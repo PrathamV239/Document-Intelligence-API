@@ -46,12 +46,14 @@ def add_chunks(chunks: list[str], source: str) -> None:
 
     store = get_vector_store()
     try:
-        # Replace, don't duplicate, if this filename was already indexed
-        delete_by_source(source)
+        existing = store.get(where={"source": source})
+        existing_ids = existing.get("ids", []) if existing else []
         metadatas = [{"source": source} for _ in chunks]
         store.add_texts(texts=chunks, metadatas=metadatas)
-    except Exception as e:
-        raise VectorStoreError(f"Failed to embed/store document chunks: {e}")
+        if existing_ids:
+            store.delete(ids=existing_ids)
+    except Exception as exc:
+        raise VectorStoreError("Failed to embed/store document chunks.") from exc
 
 
 def query_similar(question: str, k: int = 4):

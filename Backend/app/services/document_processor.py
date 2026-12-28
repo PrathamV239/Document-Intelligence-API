@@ -1,10 +1,12 @@
 import os
+import re
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")
 MAX_FILE_SIZE_MB = 20
+MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 
 
 class DocumentProcessingError(Exception):
@@ -12,20 +14,21 @@ class DocumentProcessingError(Exception):
     pass
 
 
-def save_uploaded_file(file_bytes: bytes, filename: str) -> str:
-    size_mb = len(file_bytes) / (1024 * 1024)
-    if size_mb > MAX_FILE_SIZE_MB:
-        raise DocumentProcessingError(
-            f"File too large ({size_mb:.1f}MB). Max allowed is {MAX_FILE_SIZE_MB}MB."
-        )
-    if size_mb == 0:
-        raise DocumentProcessingError("Uploaded file is empty.")
+def sanitize_filename(filename: str) -> str:
+    basename = os.path.basename(filename.replace("\\", "/"))
+    basename = re.sub(r"[^A-Za-z0-9._-]", "_", basename).strip("._")
+    if not basename:
+        raise DocumentProcessingError("A valid filename is required.")
+    return basename
 
+
+def ensure_upload_dir() -> None:
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    file_path = os.path.join(UPLOAD_DIR, filename)
-    with open(file_path, "wb") as f:
-        f.write(file_bytes)
-    return file_path
+
+
+def uploaded_file_path(filename: str) -> str:
+    ensure_upload_dir()
+    return os.path.join(UPLOAD_DIR, sanitize_filename(filename))
 
 
 def extract_text_from_pdf(file_path: str) -> str:
