@@ -1,0 +1,5 @@
+[
+  {"question": "What is the main topic of the uploaded document?", "expected": "Answer grounded in document context"},
+  {"question": "Summarize the conclusion.", "expected": "Conclusion from document only"},
+  {"question": "What does the document say about a topic not present in its text?", "expected": "Say the document does not contain enough information"}
+]

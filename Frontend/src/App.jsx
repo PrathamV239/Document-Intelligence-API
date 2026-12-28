@@ -1,11 +1,13 @@
 import ReactMarkdown from 'react-markdown';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { GoogleLogin } from '@react-oauth/google';
+import { GoogleLogin, googleLogout } from '@react-oauth/google';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const AI_PROVIDER = (import.meta.env.VITE_AI_PROVIDER || 'ollama').toLowerCase();
 
 function App() {
   const [credential, setCredential] = useState(() => sessionStorage.getItem('google_credential'));
+  const [signedInEmail, setSignedInEmail] = useState('');
   const [file, setFile] = useState(null);
   const [uploadStatus, setUploadStatus] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -46,6 +48,32 @@ function App() {
     if (credential) fetchDocuments();
   }, [credential, fetchDocuments]);
 
+  useEffect(() => {
+    if (!credential) {
+      setSignedInEmail('');
+      return;
+    }
+
+    authFetch(`${API_BASE}/me`)
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => setSignedInEmail(data?.email || ''))
+      .catch(() => setSignedInEmail(''));
+  }, [credential, authFetch]);
+
+  const handleLogout = () => {
+    googleLogout();
+    if (window.google?.accounts?.id?.disableAutoSelect) {
+      window.google.accounts.id.disableAutoSelect();
+    }
+    sessionStorage.removeItem('google_credential');
+    setCredential(null);
+    setSignedInEmail('');
+    setMessages([]);
+    setDocuments([]);
+    setFile(null);
+    setUploadStatus(null);
+  };
+
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -69,7 +97,11 @@ function App() {
       if (!res.ok) {
         setUploadStatus({ ok: false, detail: data.detail || 'Upload failed.' });
       } else {
-        setUploadStatus({ ok: true, detail: `Indexed into ${data.chunks_created} chunks.` });
+        const timings = data.timings_seconds;
+        const timingText = timings
+          ? ` PDF ${timings.pdf_read}s · chunking ${timings.chunking}s · embedding ${timings.embedding}s`
+          : '';
+        setUploadStatus({ ok: true, detail: `Indexed into ${data.chunks_created} chunks.${timingText}` });
         setFile(null);
         fetchDocuments();
       }
@@ -98,6 +130,7 @@ function App() {
     const q = question;
     setQuestion('');
     setMessages((prev) => [...prev, { role: 'user', text: q }]);
+    setMessages((prev) => [...prev, { role: 'assistant', text: '' }]);
     setAsking(true);
 
     try {
@@ -106,18 +139,64 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q }),
       });
-      const data = await res.json();
-
       if (!res.ok) {
-        setMessages((prev) => [...prev, { role: 'error', text: data.detail || 'Something went wrong.' }]);
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          { role: 'assistant', text: data.answer, sources: data.sources },
-        ]);
+        const data = await res.json();
+        setMessages((prev) => {
+          const next = [...prev];
+          next[next.length - 1] = { role: 'error', text: data.detail || 'Something went wrong.' };
+          return next;
+        });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        for (const event of events) {
+          const line = event.split('\n').find((item) => item.startsWith('data: '));
+          if (!line) continue;
+          const data = JSON.parse(line.slice(6));
+          if (data.error) {
+            setMessages((prev) => {
+              const next = [...prev];
+              next[next.length - 1] = { role: 'error', text: data.error };
+              return next;
+            });
+          } else if (data.meta) {
+            setMessages((prev) => {
+              const next = [...prev];
+              next[next.length - 1] = {
+                ...next[next.length - 1],
+                sources: data.sources,
+                pageCitations: data.page_citations,
+                timings: data.timings_seconds,
+              };
+              return next;
+            });
+          } else if (typeof data.answer === 'string') {
+            setMessages((prev) => {
+              const next = [...prev];
+              next[next.length - 1] = {
+                ...next[next.length - 1],
+                text: (next[next.length - 1].text || '') + data.answer,
+              };
+              return next;
+            });
+          }
+        }
+        if (done) break;
       }
     } catch (err) {
-      setMessages((prev) => [...prev, { role: 'error', text: 'Could not reach the server.' }]);
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = { role: 'error', text: 'Could not reach the server.' };
+        return next;
+      });
     } finally {
       setAsking(false);
     }
@@ -151,14 +230,29 @@ function App() {
             DOC<span className="text-[var(--coral)]">/</span>INTEL
           </span>
           <span className="font-mono text-[11px] text-[var(--muted)] hidden sm:inline">
-            local RAG engine
+            {AI_PROVIDER === 'gemini' ? 'RAG engine' : 'local RAG engine'}
           </span>
         </div>
-        <span className="font-mono text-[11px] text-[var(--muted)] border border-white/10 px-2 py-1">
-          built by <span className="text-[var(--lime)]">Pratham Vidhani</span>
-        </span>
+        <div className="flex items-center gap-3">
+          {signedInEmail && (
+            <span className="font-mono text-[11px] text-[var(--muted)] hidden sm:inline">
+              {signedInEmail}
+            </span>
+          )}
+          <button
+            onClick={handleLogout}
+            className="font-mono text-[11px] text-[var(--coral)] border border-[var(--coral)] px-2 py-1 hover:bg-[var(--coral)] hover:text-[var(--ink)]"
+          >
+            Logout
+          </button>
+        </div>
       </header>
       <div className="h-px w-full bg-gradient-to-r from-[var(--coral)] via-transparent to-[var(--lime)]" />
+      {AI_PROVIDER === 'gemini' && (
+        <p className="bg-amber-500/10 border-b border-amber-500/30 px-6 py-2 font-mono text-[11px] text-amber-200">
+          Gemini provider: do not upload private or confidential documents.
+        </p>
+      )}
 
       {/* Main */}
       <div className="flex-1 grid md:grid-cols-[320px_1fr] gap-px bg-white/10">
@@ -249,6 +343,16 @@ function App() {
                   {m.sources && m.sources.length > 0 && (
                     <p className="font-mono text-[10px] text-[var(--muted)] mt-2">
                       src: {m.sources.join(', ')}
+                    </p>
+                  )}
+                  {m.pageCitations && m.pageCitations.length > 0 && (
+                    <p className="font-mono text-[10px] text-[var(--muted)]">
+                      pages: {m.pageCitations.map((citation) => `${citation.filename} p.${citation.page}`).join(', ')}
+                    </p>
+                  )}
+                  {m.timings && (
+                    <p className="font-mono text-[10px] text-[var(--muted)]">
+                      retrieval {m.timings.retrieval}s · generation {m.timings.generation}s
                     </p>
                   )}
                 </div>

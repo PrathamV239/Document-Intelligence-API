@@ -2,11 +2,12 @@ import asyncio
 import logging
 import os
 import uuid
+import time
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from app.services.document_processor import (
-    extract_text_from_pdf,
-    chunk_text,
+    extract_text_by_page,
+    chunk_text_by_page,
     DocumentProcessingError,
     sanitize_filename,
     ensure_upload_dir,
@@ -68,7 +69,9 @@ async def upload_document(user: AuthenticatedUser, file: UploadFile = File(...))
     temp_path = None
     try:
         temp_path, filename = await write_upload_to_temp(file)
-        text = await asyncio.to_thread(extract_text_from_pdf, temp_path)
+        pdf_started = time.perf_counter()
+        pages = await asyncio.to_thread(extract_text_by_page, temp_path)
+        pdf_seconds = time.perf_counter() - pdf_started
     except DocumentProcessingError as e:
         logger.exception("Document processing failed")
         if temp_path and os.path.exists(temp_path):
@@ -81,17 +84,23 @@ async def upload_document(user: AuthenticatedUser, file: UploadFile = File(...))
             # The temp file is kept until indexing succeeds; cleanup happens below.
             pass
 
-    if not text.strip():
+    if not any(text.strip() for _, text in pages):
         await asyncio.to_thread(os.unlink, temp_path)
         raise HTTPException(
             status_code=422,
             detail="No extractable text found — this may be a scanned/image-only PDF."
         )
 
-    chunks = await asyncio.to_thread(chunk_text, text)
+    chunk_started = time.perf_counter()
+    chunk_records = await asyncio.to_thread(chunk_text_by_page, pages)
+    chunk_seconds = time.perf_counter() - chunk_started
+    chunks = [record["text"] for record in chunk_records]
+    page_numbers = [record["page"] for record in chunk_records]
 
     try:
-        await asyncio.to_thread(add_chunks, chunks, filename, user_id)
+        embedding_started = time.perf_counter()
+        await asyncio.to_thread(add_chunks, chunks, filename, user_id, page_numbers)
+        embedding_seconds = time.perf_counter() - embedding_started
     except VectorStoreError:
         logger.exception("Failed to index uploaded document")
         await asyncio.to_thread(os.unlink, temp_path)
@@ -111,4 +120,9 @@ async def upload_document(user: AuthenticatedUser, file: UploadFile = File(...))
         "filename": filename,
         "chunks_created": len(chunks),
         "status": "uploaded and indexed",
+        "timings_seconds": {
+            "pdf_read": round(pdf_seconds, 3),
+            "chunking": round(chunk_seconds, 3),
+            "embedding": round(embedding_seconds, 3),
+        },
     }
