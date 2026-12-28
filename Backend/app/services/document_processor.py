@@ -31,6 +31,13 @@ def uploaded_file_path(filename: str) -> str:
     return os.path.join(UPLOAD_DIR, sanitize_filename(filename))
 
 
+def uploaded_user_file_path(user_id: str, filename: str) -> str:
+    safe_user_id = re.sub(r"[^A-Za-z0-9_-]", "_", user_id)
+    user_dir = os.path.join(UPLOAD_DIR, safe_user_id)
+    os.makedirs(user_dir, exist_ok=True)
+    return os.path.join(user_dir, sanitize_filename(filename))
+
+
 def extract_text_from_pdf(file_path: str) -> str:
     try:
         reader = PdfReader(file_path)

@@ -10,10 +10,12 @@ from app.services.document_processor import (
     DocumentProcessingError,
     sanitize_filename,
     ensure_upload_dir,
-    uploaded_file_path,
+    uploaded_user_file_path,
     MAX_FILE_SIZE_BYTES,
 )
 from app.services.vector_store import add_chunks, VectorStoreError
+from app.auth import AuthenticatedUser, enforce_rate_limit
+from app.services.vector_store import list_documents
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -56,7 +58,13 @@ async def write_upload_to_temp(file: UploadFile) -> tuple[str, str]:
 
 
 @router.post("/upload")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(user: AuthenticatedUser, file: UploadFile = File(...)):
+    user_id = user["sub"]
+    enforce_rate_limit(user_id, "upload", int(os.getenv("UPLOAD_RATE_LIMIT", "5")), int(os.getenv("UPLOAD_RATE_WINDOW_SECONDS", "3600")))
+    existing_documents = await asyncio.to_thread(list_documents, user_id)
+    if len(existing_documents) >= int(os.getenv("MAX_DOCUMENTS_PER_USER", "10")):
+        raise HTTPException(status_code=429, detail="Per-user document limit reached.")
+
     temp_path = None
     try:
         temp_path, filename = await write_upload_to_temp(file)
@@ -83,14 +91,18 @@ async def upload_document(file: UploadFile = File(...)):
     chunks = await asyncio.to_thread(chunk_text, text)
 
     try:
-        await asyncio.to_thread(add_chunks, chunks, filename)
+        await asyncio.to_thread(add_chunks, chunks, filename, user_id)
     except VectorStoreError:
         logger.exception("Failed to index uploaded document")
         await asyncio.to_thread(os.unlink, temp_path)
         raise HTTPException(status_code=503, detail="Failed to index the document.")
 
     try:
-        await asyncio.to_thread(os.replace, temp_path, uploaded_file_path(filename))
+        await asyncio.to_thread(
+            os.replace,
+            temp_path,
+            uploaded_user_file_path(user_id, filename),
+        )
     except OSError:
         logger.exception("Failed to finalize uploaded document")
         raise HTTPException(status_code=500, detail="Failed to save the uploaded document.")

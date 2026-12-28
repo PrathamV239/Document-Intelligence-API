@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from app.services.vector_store import query_similar, VectorStoreError
 from langchain_ollama import ChatOllama
+from app.auth import AuthenticatedUser, enforce_rate_limit
 import os
 
 router = APIRouter()
@@ -20,12 +21,14 @@ class AskRequest(BaseModel):
 
 
 @router.post("/ask")
-async def ask_question(request: AskRequest):
+async def ask_question(request: AskRequest, user: AuthenticatedUser):
+    user_id = user["sub"]
+    enforce_rate_limit(user_id, "ask", int(os.getenv("ASK_RATE_LIMIT", "30")), int(os.getenv("ASK_RATE_WINDOW_SECONDS", "60")))
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     try:
-        relevant_chunks = await asyncio.to_thread(query_similar, request.question, 4)
+        relevant_chunks = await asyncio.to_thread(query_similar, request.question, 4, user_id)
     except VectorStoreError:
         logger.exception("Vector search failed")
         raise HTTPException(status_code=503, detail="Document search is temporarily unavailable.")

@@ -40,15 +40,16 @@ def delete_by_source(source: str) -> None:
         store.delete(ids=existing["ids"])
 
 
-def add_chunks(chunks: list[str], source: str) -> None:
+def add_chunks(chunks: list[str], source: str, user_id: str) -> None:
     if not check_ollama_available():
         raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
 
     store = get_vector_store()
     try:
-        existing = store.get(where={"source": source})
+        where = {"$and": [{"source": source}, {"user_id": user_id}]}
+        existing = store.get(where=where)
         existing_ids = existing.get("ids", []) if existing else []
-        metadatas = [{"source": source} for _ in chunks]
+        metadatas = [{"source": source, "user_id": user_id} for _ in chunks]
         store.add_texts(texts=chunks, metadatas=metadatas)
         if existing_ids:
             store.delete(ids=existing_ids)
@@ -56,23 +57,24 @@ def add_chunks(chunks: list[str], source: str) -> None:
         raise VectorStoreError("Failed to embed/store document chunks.") from exc
 
 
-def query_similar(question: str, k: int = 4):
+def query_similar(question: str, k: int = 4, user_id: str | None = None):
     if not check_ollama_available():
         raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
     store = get_vector_store()
     try:
-        return store.similarity_search(question, k=k)
+        where = {"user_id": user_id} if user_id else None
+        return store.similarity_search(question, k=k, filter=where)
     except Exception as e:
         raise VectorStoreError(f"Failed to search vector store: {e}")
 
 
-def list_documents() -> list[dict]:
+def list_documents(user_id: str) -> list[dict]:
     """Return distinct source filenames currently indexed, with chunk counts."""
     if not check_ollama_available():
         raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
     store = get_vector_store()
     try:
-        all_items = store.get()
+        all_items = store.get(where={"user_id": user_id})
     except Exception as e:
         raise VectorStoreError(f"Failed to list documents: {e}")
 
@@ -84,12 +86,12 @@ def list_documents() -> list[dict]:
     return [{"filename": name, "chunks": count} for name, count in counts.items()]
 
 
-def delete_document(source: str) -> bool:
+def delete_document(source: str, user_id: str) -> bool:
     """Delete a document's chunks entirely. Returns True if anything was deleted."""
     if not check_ollama_available():
         raise VectorStoreError("Ollama is not reachable. Make sure it's running (`ollama serve`).")
     store = get_vector_store()
-    existing = store.get(where={"source": source})
+    existing = store.get(where={"$and": [{"source": source}, {"user_id": user_id}]})
     if not existing or not existing.get("ids"):
         return False
     store.delete(ids=existing["ids"])

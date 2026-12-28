@@ -1,9 +1,11 @@
 import ReactMarkdown from 'react-markdown';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { GoogleLogin } from '@react-oauth/google';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 
 function App() {
+  const [credential, setCredential] = useState(() => sessionStorage.getItem('google_credential'));
   const [file, setFile] = useState(null);
   const [uploadStatus, setUploadStatus] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -17,10 +19,20 @@ function App() {
 
   const chatEndRef = useRef(null);
 
+  const authFetch = useCallback((url, options = {}) => {
+    return fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${credential}`,
+      },
+    });
+  }, [credential]);
+
   const fetchDocuments = useCallback(async () => {
     setDocsLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/documents`);
+      const res = await authFetch(`${API_BASE}/documents`);
       const data = await res.json();
       if (res.ok) setDocuments(data.documents || []);
     } catch (err) {
@@ -28,11 +40,11 @@ function App() {
     } finally {
       setDocsLoading(false);
     }
-  }, []);
+  }, [authFetch]);
 
   useEffect(() => {
-    fetchDocuments();
-  }, [fetchDocuments]);
+    if (credential) fetchDocuments();
+  }, [credential, fetchDocuments]);
 
 
   useEffect(() => {
@@ -48,7 +60,7 @@ function App() {
     formData.append('file', file);
 
     try {
-      const res = await fetch(`${API_BASE}/upload`, {
+      const res = await authFetch(`${API_BASE}/upload`, {
         method: 'POST',
         body: formData,
       });
@@ -70,7 +82,7 @@ function App() {
 
   const handleDelete = async (filename) => {
     try {
-      const res = await fetch(`${API_BASE}/documents/${encodeURIComponent(filename)}`, {
+      const res = await authFetch(`${API_BASE}/documents/${encodeURIComponent(filename)}`, {
         method: 'DELETE',
       });
       if (res.ok) {
@@ -89,7 +101,7 @@ function App() {
     setAsking(true);
 
     try {
-      const res = await fetch(`${API_BASE}/ask`, {
+      const res = await authFetch(`${API_BASE}/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q }),
@@ -110,6 +122,25 @@ function App() {
       setAsking(false);
     }
   };
+
+  if (!credential) {
+    return (
+      <div className="min-h-screen text-[var(--text)] flex items-center justify-center">
+        <div className="border border-white/10 p-8 bg-[var(--ink)] text-center">
+          <h1 className="font-display text-2xl font-bold mb-2">DOC/INTEL</h1>
+          <p className="font-mono text-xs text-[var(--muted)] mb-5">Sign in to access your documents.</p>
+          <GoogleLogin
+            onSuccess={(response) => {
+              if (!response.credential) return;
+              sessionStorage.setItem('google_credential', response.credential);
+              setCredential(response.credential);
+            }}
+            onError={() => undefined}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen text-[var(--text)] flex flex-col">

@@ -1,6 +1,7 @@
 
 # Python / Backend
 Backend/venv/
+Backend/.venv*/
 Backend/__pycache__/
 Backend/*.pyc
 
