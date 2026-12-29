@@ -1,111 +1,168 @@
+<div align="center">
+
 # 📄 Document Intelligence
 
-A local-first RAG (Retrieval-Augmented Generation) application that lets you upload documents and ask natural-language questions about them powered entirely by open-source models running on your own machine, with zero API costs.
+**Ask your PDFs questions in plain English and get answers with page citations.**
 
-![Demo](demo.gif)
+A full-stack Retrieval-Augmented Generation (RAG) app with Google sign-in and private, per-user document libraries.
 
-## What it does
+[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-doc--intelli.vercel.app-ff5a5f?style=for-the-badge)](https://doc-intelli.vercel.app)
 
-Upload a PDF, then ask questions about its content in plain English. The app retrieves the most relevant sections of the document and generates a grounded, accurate answer with full source attribution and no reliance on paid APIs.
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?style=flat-square&logo=supabase&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-8E75B2?style=flat-square&logo=googlegemini&logoColor=white)
 
-## Features
+<br />
 
-- 📤 **Upload & index PDFs** — automatically chunked and embedded for retrieval
-- 💬 **Natural-language Q&A** — ask questions and get context-grounded answers with source citations
-- 📚 **Multi-document support** — search across all uploaded documents simultaneously
-- 🔄 **Duplicate handling** — re-uploading a file replaces its old data instead of creating duplicates
-- 🗑️ **Document management** — view and delete indexed documents
-- 🧮 **Chain-of-thought prompting** — improved accuracy on calculation-heavy questions (e.g. date ranges, durations)
-- ⚠️ **Robust error handling** — clean, informative responses for corrupt files, empty input, and service outages
-- 🔒 **Fully local & free** — no OpenAI/Anthropic API keys required; runs entirely on local models via Ollama
+![Document Intelligence demo](demo.gif)
 
-## Tech Stack
+</div>
 
-**Backend**
-- FastAPI — REST API framework
-- LangChain — RAG orchestration
-- Ollama — local LLM (Llama 3.1) and embedding model (nomic-embed-text)
-- ChromaDB — vector store for semantic search
-- pypdf — PDF text extraction
+> **Note:** the backend runs on a free tier, so the first request after a quiet period can take a minute while it wakes up.
 
-**Frontend**
-- React + Vite
-- Tailwind CSS
-- react-markdown
+---
 
-## Architecture
+## ✨ Features
 
-Upload PDF → Extract Text → Chunk → Embed (Ollama) → Store (ChromaDB)
-↓
-User Question → Embed → Similarity Search → Retrieve Chunks → LLM (Ollama) → Answer
+| | Feature | Description |
+|---|---|---|
+| 🔐 | **Google sign-in** | Every API request for your documents is verified with a Google ID token |
+| 🗂️ | **Private libraries** | Documents, vectors and files are scoped to the signed-in user |
+| 💬 | **Grounded answers** | Responses are built from your documents, with source and page citations |
+| 📚 | **Multi-document search** | Ask one question across everything you've uploaded |
+| 🧠 | **Two AI providers** | Google Gemini in the cloud, or Ollama for local models |
+| 💾 | **Persistent storage** | Supabase Storage and pgvector keep data across restarts |
+| 🔄 | **Clean re-uploads** | Uploading the same file again replaces its old data |
+| 🛡️ | **Usage limits** | Rate limiting, a 20 MB file cap and a per-user document limit |
 
+## 🏗️ Architecture
 
-## Getting Started
+```mermaid
+flowchart LR
+    U([User]) --> F[React + Vite<br/>Vercel]
+    F -->|Google ID token| B[FastAPI<br/>Render]
+    B -->|PDF files| S[(Supabase Storage)]
+    B -->|Vectors| V[(pgvector)]
+    B -->|Embeddings and answers| G[Gemini API]
+```
+
+**Indexing:** PDF → page-by-page text extraction → chunking → 768-dimension embeddings → vector store
+
+**Answering:** question → embedding → similarity search (your chunks only) → LLM → answer with citations
+
+## 🧰 Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React, Vite, Tailwind CSS, react-markdown |
+| Backend | FastAPI, LangChain, pypdf |
+| AI | Gemini API or Ollama (Llama 3.1, nomic-embed-text) |
+| Data | Supabase (Postgres + pgvector, Storage), ChromaDB for local mode |
+| Auth | Google OAuth |
+| Hosting | Vercel (frontend), Render (backend) |
+
+## 🚀 Run Locally
 
 ### Prerequisites
 
 - Python 3.11+
-- Node.js 18+
-- [Ollama](https://ollama.com) installed locally
+- Node.js 20.19+ or 22.12+
+- A [Google OAuth Client ID](https://console.cloud.google.com/auth/clients) with `http://localhost:5173` as an authorized JavaScript origin
+- [Ollama](https://ollama.com) for local models, or a Gemini API key
 
-### 1. Clone the repo
+### 1. Clone
 
 ```bash
 git clone https://github.com/PrathamV239/Document-Intelligence-API.git
 cd Document-Intelligence-API
 ```
 
-### 2. Set up Ollama models
-
-```bash
-ollama pull llama3.1
-ollama pull nomic-embed-text
-```
-
-### 3. Backend setup
+### 2. Backend
 
 ```bash
 cd Backend
 python -m venv venv
-venv\Scripts\activate        # Windows
-# source venv/bin/activate   # macOS/Linux
-
+venv\Scripts\activate          # Windows
+# source venv/bin/activate     # macOS / Linux
 pip install -r requirements.txt
+copy .env.example .env         # macOS / Linux: cp .env.example .env
+```
+
+Set `GOOGLE_OAUTH_CLIENT_ID` in `.env`, then choose a provider:
+
+- **Ollama (default):** run `ollama pull llama3.1` and `ollama pull nomic-embed-text`
+- **Gemini:** set `AI_PROVIDER=gemini` and `GEMINI_API_KEY`
+
+```bash
 uvicorn app.main:app --reload
 ```
 
-Backend runs at `http://localhost:8000` — API docs available at `http://localhost:8000/docs`.
+The API runs at `http://localhost:8000`, with interactive docs at `/docs`.
 
-### 4. Frontend setup
+### 3. Frontend
 
-Open a new terminal:
+In a new terminal:
 
 ```bash
 cd Frontend
 npm install
+copy .env.example .env         # macOS / Linux: cp .env.example .env
+```
+
+Set `VITE_GOOGLE_OAUTH_CLIENT_ID`, and set `VITE_AI_PROVIDER` to match the backend. Then:
+
+```bash
 npm run dev
 ```
 
-Frontend runs at `http://localhost:5173`.
+Open `http://localhost:5173`.
 
-### 5. Use it
+### Optional: Supabase persistence
 
-Open `http://localhost:5173` in your browser, upload a PDF, and start asking questions.
+Run [`Backend/supabase/schema.sql`](Backend/supabase/schema.sql) in your Supabase SQL Editor, create a private Storage bucket, and set `PERSISTENCE_BACKEND=supabase`, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in the backend `.env`.
 
-## API Endpoints
+> Keep the secret key on the server. Never add it to the frontend.
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/upload` | Upload and index a PDF document |
-| `POST` | `/ask` | Ask a question across all indexed documents |
-| `GET` | `/documents` | List all indexed documents with chunk counts |
-| `DELETE` | `/documents/{filename}` | Remove a document from the index |
+## 📡 API Reference
 
-## Notes
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `GET` | `/` | | Health check |
+| `GET` | `/me` | ✅ | Current user |
+| `POST` | `/upload` | ✅ | Upload and index a PDF |
+| `POST` | `/ask` | ✅ | Ask a question (server-sent events) |
+| `GET` | `/documents` | ✅ | List your documents |
+| `GET` | `/documents/{document_id}/download` | ✅ | Download a PDF (Supabase mode) |
+| `DELETE` | `/documents/{identifier}` | ✅ | Delete a document |
 
-This project runs entirely on local, open-source models (no external API dependency), making it free to run and privacy-friendly your documents never leave your machine.
+## 🧪 Tests
 
-## Author
+```bash
+cd Backend
+python -m unittest discover tests
+```
+
+Covers chunking quality and blocking cross-account document access.
+
+## ⚠️ Limitations
+
+- PDF only, and scanned (image-only) PDFs aren't supported
+- In Gemini mode, document text is sent to Google's API
+
+## 👤 Author
 
 **Pratham Vidhani**
-[LinkedIn](https://linkedin.com/in/prathamvidhani) · [GitHub](https://github.com/PrathamV239)
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square)](https://linkedin.com/in/prathamvidhani)
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github)](https://github.com/PrathamV239)
+
+---
+
+<div align="center">
+
+⭐ **If you found this project useful, consider giving it a star.**
+
+</div>
