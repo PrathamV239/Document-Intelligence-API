@@ -7,6 +7,7 @@ from app.services.vector_store import query_similar, VectorStoreError
 from langchain_ollama import ChatOllama
 from app.auth import AuthenticatedUser, enforce_rate_limit
 from google import genai
+from app.services import supabase_store
 import time
 import os
 import json
@@ -51,6 +52,7 @@ def generate_answer_chunks(prompt: str) -> list[str]:
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Question can't be empty")
+    document_id: str | None = Field(default=None, description="Optional persisted document ID")
 
 
 @router.post("/ask")
@@ -60,9 +62,29 @@ async def ask_question(request: AskRequest, user: AuthenticatedUser):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
+    if request.document_id:
+        if os.getenv("PERSISTENCE_BACKEND", "local").lower() != "supabase":
+            raise HTTPException(status_code=404, detail="Document not found.")
+        try:
+            owned_document = await asyncio.to_thread(
+                supabase_store.get_document_by_id,
+                request.document_id,
+                user_id,
+            )
+        except supabase_store.SupabasePersistenceError:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        if not owned_document:
+            raise HTTPException(status_code=404, detail="Document not found.")
+
     retrieval_started = time.perf_counter()
     try:
-        relevant_chunks = await asyncio.to_thread(query_similar, request.question, 8, user_id)
+        relevant_chunks = await asyncio.to_thread(
+            query_similar,
+            request.question,
+            8,
+            user_id,
+            request.document_id,
+        )
     except VectorStoreError:
         logger.exception("Vector search failed")
         raise HTTPException(status_code=503, detail="Document search is temporarily unavailable.")

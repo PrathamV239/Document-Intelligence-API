@@ -17,9 +17,11 @@ from app.services.document_processor import (
 from app.services.vector_store import add_chunks, VectorStoreError
 from app.auth import AuthenticatedUser, enforce_rate_limit
 from app.services.vector_store import list_documents
+from app.services import supabase_store
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+PERSISTENCE_BACKEND = os.getenv("PERSISTENCE_BACKEND", "local").lower()
 
 
 async def write_upload_to_temp(file: UploadFile) -> tuple[str, str]:
@@ -97,14 +99,51 @@ async def upload_document(user: AuthenticatedUser, file: UploadFile = File(...))
     chunks = [record["text"] for record in chunk_records]
     page_numbers = [record["page"] for record in chunk_records]
 
+    pending_name = None
+    if PERSISTENCE_BACKEND == "supabase":
+        try:
+            pending_name = await asyncio.to_thread(
+                supabase_store.upload_pending,
+                user_id,
+                filename,
+                temp_path,
+            )
+        except supabase_store.SupabasePersistenceError:
+            logger.exception("Failed to stage persisted PDF")
+            await asyncio.to_thread(os.unlink, temp_path)
+            raise HTTPException(status_code=503, detail="Failed to persist the uploaded document.")
+
     try:
         embedding_started = time.perf_counter()
         await asyncio.to_thread(add_chunks, chunks, filename, user_id, page_numbers)
         embedding_seconds = time.perf_counter() - embedding_started
     except VectorStoreError:
         logger.exception("Failed to index uploaded document")
+        if pending_name:
+            try:
+                await asyncio.to_thread(supabase_store.delete_storage_object, user_id, pending_name)
+            except supabase_store.SupabasePersistenceError:
+                logger.exception("Failed to clean pending persisted PDF")
         await asyncio.to_thread(os.unlink, temp_path)
         raise HTTPException(status_code=503, detail="Failed to index the document.")
+
+    if PERSISTENCE_BACKEND == "supabase":
+        try:
+            await asyncio.to_thread(supabase_store.finalize_upload, user_id, filename, temp_path, pending_name)
+        except supabase_store.SupabasePersistenceError:
+            logger.exception("Failed to finalize persisted PDF")
+            raise HTTPException(status_code=503, detail="Failed to persist the uploaded document.")
+        await asyncio.to_thread(os.unlink, temp_path)
+        return {
+            "filename": filename,
+            "chunks_created": len(chunks),
+            "status": "uploaded and indexed",
+            "timings_seconds": {
+                "pdf_read": round(pdf_seconds, 3),
+                "chunking": round(chunk_seconds, 3),
+                "embedding": round(embedding_seconds, 3),
+            },
+        }
 
     try:
         await asyncio.to_thread(

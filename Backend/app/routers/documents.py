@@ -1,11 +1,14 @@
 import asyncio
 import logging
 import os
+from fastapi.responses import StreamingResponse
+from io import BytesIO
 
 from fastapi import APIRouter, HTTPException
 from app.services.vector_store import list_documents, delete_document, VectorStoreError
 from app.services.document_processor import sanitize_filename, DocumentProcessingError, uploaded_user_file_path
 from app.auth import AuthenticatedUser
+from app.services import supabase_store
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -21,8 +24,21 @@ async def get_documents(user: AuthenticatedUser):
     return {"documents": docs}
 
 
-@router.delete("/documents/{filename}")
-async def remove_document(filename: str, user: AuthenticatedUser):
+@router.delete("/documents/{identifier}")
+async def remove_document(identifier: str, user: AuthenticatedUser):
+    if os.getenv("PERSISTENCE_BACKEND", "local").lower() == "supabase":
+        try:
+            deleted = await asyncio.to_thread(
+                supabase_store.delete_document_by_id,
+                identifier,
+                user["sub"],
+            )
+        except supabase_store.SupabasePersistenceError:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        if deleted:
+            return {"document_id": identifier, "status": "deleted"}
+
+    filename = identifier
     try:
         filename = sanitize_filename(filename)
     except DocumentProcessingError as exc:
@@ -37,8 +53,28 @@ async def remove_document(filename: str, user: AuthenticatedUser):
     if not deleted:
         raise HTTPException(status_code=404, detail=f"No document found with filename '{filename}'.")
 
-    file_path = uploaded_user_file_path(user["sub"], filename)
-    if os.path.exists(file_path):
-        await asyncio.to_thread(os.unlink, file_path)
+    if os.getenv("PERSISTENCE_BACKEND", "local").lower() != "supabase":
+        file_path = uploaded_user_file_path(user["sub"], filename)
+        if os.path.exists(file_path):
+            await asyncio.to_thread(os.unlink, file_path)
 
     return {"filename": filename, "status": "deleted"}
+
+
+@router.get("/documents/{document_id}/download")
+async def download_document(document_id: str, user: AuthenticatedUser):
+    if os.getenv("PERSISTENCE_BACKEND", "local").lower() != "supabase":
+        raise HTTPException(status_code=404, detail="Document download is unavailable.")
+    try:
+        filename, content = await asyncio.to_thread(
+            supabase_store.download_document,
+            document_id,
+            user["sub"],
+        )
+    except supabase_store.SupabasePersistenceError:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return StreamingResponse(
+        BytesIO(content),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
